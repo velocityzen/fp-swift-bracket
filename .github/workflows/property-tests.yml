@@ -102,12 +102,13 @@ jobs:
           # One test at a time. Run together, the properties crash here
           # about one run in five, and only here: a libdispatch worker takes
           # DISPATCH_OBJECT_LISTLESS for the head of the default-QoS global
-          # queue. The cause isn't known: every suite with
-          # asyncDoChainsMatchTheModel crashed in the hunt, and the suite
-          # without it never did. aarch64-crash-hunt.yml looks for it; once
-          # it is settled, remove `serial`. With one or two properties at a
-          # time it never crashed in 77 runs. It takes about 11 minutes
-          # instead of 5.
+          # queue. The cause isn't known, and asyncDoChainsMatchTheModel
+          # isn't needed for it: in crash hunt run 43902114470 the whole
+          # suite without that property crashed once in 8 runs. With one or
+          # two properties at a time it never crashed: 0 of 77 runs before
+          # the hunt, and 0 of 56 in that run. aarch64-crash-hunt.yml looks
+          # for the cause; once it is settled, remove `serial`. It takes
+          # about 11 minutes instead of 5.
           - arch: aarch64
             runner: ubuntu-24.04-arm
             serial: true
