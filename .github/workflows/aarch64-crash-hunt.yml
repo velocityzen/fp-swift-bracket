@@ -69,6 +69,8 @@ jobs:
             filters: DoNotationProperties/asyncDoChainsMatchTheModel BracketProperties/cancellingTheCallerStillReleasesEverything
           - name: asyncDoChainsMatchTheModel and sequenceIsTheFlatMapChain
             filters: DoNotationProperties/asyncDoChainsMatchTheModel BracketProperties/sequenceIsTheFlatMapChain
+          - name: asyncDoChainsMatchTheModel and sequenceOfManyPairsIsTheDocumentedLoop
+            filters: DoNotationProperties/asyncDoChainsMatchTheModel BracketProperties/sequenceOfManyPairsIsTheDocumentedLoop
           - name: asyncDoChainsMatchTheModel and doChainsMatchTheModel
             filters: DoNotationProperties/asyncDoChainsMatchTheModel DoNotationProperties/doChainsMatchTheModel
           - name: Whole suite without asyncDoChainsMatchTheModel

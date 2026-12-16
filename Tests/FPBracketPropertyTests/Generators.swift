@@ -64,22 +64,27 @@
                     Gen<LeafKind>.element(of: LeafKind.allCases)
                 ).map { Expr.leaf(id: $0, acquire: $1, dispose: $2, kind: $3) },
                 value.map { Expr.of($0) },
-                Hegel.zip(Gen<Int>.int(), outcome(failing: policy.acquireFailure)).flatMap {
-                    id,
-                    outcome in
-                    // Only `neverTask` can't fail.
-                    let kinds = outcome == .ok ? FromKind.allCases : FromKind.failing
-                    return Gen.element(of: kinds).map { Expr.fromAcquire(id: id, outcome, via: $0) }
-                },
+                releasingNothing(policy) { Expr.fromAcquire(id: $0, $1, via: $2) },
             ]
             if policy.hangs {
-                leaves.append(
-                    Hegel.zip(Gen<Int>.int(), Gen<FromKind>.element(of: FromKind.allCases)).map {
-                        Expr.hang(id: $0, via: $1)
-                    }
-                )
+                leaves.append(releasingNothing(policy) { Expr.hang(id: $0, $1, via: $2) })
             }
             return .oneOf(leaves)
+        }
+
+        /// A bracket that releases nothing: an id, how its acquire ends, and
+        /// a constructor that can end that way.
+        static func releasingNothing(
+            _ policy: Policy,
+            _ make: @escaping @Sendable (Int, Outcome, FromKind) -> Expr
+        ) -> Gen<Expr> {
+            Hegel.zip(Gen<Int>.int(), outcome(failing: policy.acquireFailure)).flatMap {
+                id,
+                outcome in
+                // Only `neverTask` can't fail.
+                let kinds = outcome == .ok ? FromKind.allCases : FromKind.failing
+                return Gen.element(of: kinds).map { make(id, outcome, $0) }
+            }
         }
 
         static func expression(_ policy: Policy) -> Gen<Expr> {

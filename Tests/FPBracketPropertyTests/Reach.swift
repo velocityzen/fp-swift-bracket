@@ -26,7 +26,8 @@
             "mapError of a composed bracket, acquired by sequence()"
         static let pastFlattening = "the body got more than 10 do-notation values"
         static let cancelledBeforeStart = "cancelled before the call started"
-        static let cancelledHang = "a hang was cancelled"
+        static let longBody = "the body ran after 1,000 or more pairs"
+        static let longRollback = "sequence() rolled back 1,000 or more pairs"
 
         static func cancelledDispose(_ kind: LeafKind) -> String {
             "\(kind.label): a dispose ran after the call was cancelled"

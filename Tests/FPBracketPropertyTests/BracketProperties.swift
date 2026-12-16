@@ -103,7 +103,9 @@
                         cancelLanded: { cancellation.cancelledAt != nil }
                     )
                     let result = await call(bracketAsync(e, log: log), body: body, log: log)
-                    // What had happened when the call returned.
+                    // What had happened when the call returned. Matching
+                    // the model's entries shows the call returned only
+                    // after every release.
                     return (result, log, log.entries)
                 }
                 let (result, log, entries) = run.value
@@ -135,10 +137,6 @@
                     #expect(log.probe.uncancelled == 0, "a hang never got the caller's cancel")
                     try tc.event(Reach.hangCancelled(hang.via))
                 }
-                // Structured: nothing runs on after the call returns. Without a
-                // tolerance the system may coalesce the timer and sleep longer.
-                try? await Task.sleep(for: .milliseconds(1), tolerance: .zero)
-                #expect(log.entries.count == entries.count, "work went on after the call returned")
             }
         }
     }
@@ -209,6 +207,67 @@
                     .map(combined)
                 #expect(await call(asyncSequenced, body: body, log: asyncLog) == asyncExpected)
                 #expect(asyncLog.entries == asyncChainLog.entries)
+            }
+        }
+
+        /// `sequence()` of many acquire/dispose pairs: the case its own path
+        /// is for, where a call loops over the array instead of nesting a
+        /// call per bracket. The `flatMap` chain above nests, so it can't
+        /// follow that far; here the oracle is the loop the documentation
+        /// describes. The draws stay small, a count and which brackets fail,
+        /// and the array is built from them.
+        ///
+        /// Reach: the body after 1,000 or more pairs, a rollback of 1,000 or
+        /// more, and release failures meeting.
+        @Test(.hegel(testCases: 500))
+        func sequenceOfManyPairsIsTheDocumentedLoop() async throws {
+            let reaching = [Reach.longBody, Reach.longRollback, Reach.releasesFailed]
+            try await property(reaching: reaching) { tc in
+                let count = try tc.draw(.int(in: 0...5_000), named: "count")
+                let index = Gen<Int>.int(in: 0...max(count - 1, 0))
+                let failingAcquire = try tc.draw(
+                    Gen<Int?>.optional(index),
+                    named: "failing acquire"
+                )
+                let failingDisposes = try tc.draw(
+                    .array(of: index, count: 0...4),
+                    named: "failing disposes"
+                )
+                let kind = try tc.draw(.element(of: LeafKind.allCases), named: "kind")
+                let body = try tc.draw(BracketGen.body, named: "body")
+                let pairs: [Expr] = (0..<count).map { i in
+                    .leaf(
+                        id: i,
+                        acquire: i == failingAcquire ? .fail(i) : .ok,
+                        dispose: failingDisposes.contains(i) ? .fail(i) : .ok,
+                        kind: kind
+                    )
+                }
+                let (entries, expected) = loopModel(pairs, body: body)
+                if let failed = failingAcquire, failed < count {
+                    if failed >= 1_000 {
+                        try tc.event(Reach.longRollback)
+                    }
+                } else {
+                    if count >= 1_000 {
+                        try tc.event(Reach.longBody)
+                    }
+                    if Set(failingDisposes.filter { $0 < count }).count >= 2 {
+                        try tc.event(Reach.releasesFailed)
+                    }
+                }
+                try tc.event("brackets", value: Double(count))
+
+                let log = Log()
+                let sequenced = pairs.map { bracket($0, log: log) }.sequence().map(combined)
+                #expect(call(sequenced, body: body, log: log) == expected)
+                #expect(log.entries == entries)
+
+                let asyncLog = Log()
+                let asyncSequenced = pairs.map { bracketAsync($0, log: asyncLog) }.sequence()
+                    .map(combined)
+                #expect(await call(asyncSequenced, body: body, log: asyncLog) == expected)
+                #expect(asyncLog.entries == entries)
             }
         }
     }

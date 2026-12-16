@@ -101,9 +101,9 @@
         /// `fromAcquire`, or on the async side one of the `fromTask` overloads.
         case fromAcquire(id: Int, Outcome, via: FromKind)
         /// Async only: an acquire that runs until the caller is cancelled,
-        /// for checking that cancellation reaches it. Then it fails with
-        /// `Code(id)`, except through `neverTask`, which gives its resource.
-        case hang(id: Int, via: FromKind)
+        /// for checking that cancellation reaches it. Then it ends the way
+        /// `fromAcquire` does.
+        case hang(id: Int, Outcome, via: FromKind)
         case map(Expr, Int)
         case mapError(Expr, Int)
         case flatMap(Expr, Expr)
@@ -123,7 +123,7 @@
                 case .of(let x): return "of(\(x))"
                 case .fromAcquire(let id, let a, let via):
                     return "from(\(id), \(a)\(via == .acquire ? "" : ", \(via)"))"
-                case .hang(let id, let via): return "hang(\(id), \(via))"
+                case .hang(let id, let a, let via): return "hang(\(id), \(a), \(via))"
                 case .map(let e, let k): return "\(e).map(+\(k))"
                 case .mapError(let e, let k): return "\(e).mapError(+\(k))"
                 case .flatMap(let o, let i): return "\(o).flatMap { \(i) }"
@@ -153,11 +153,6 @@
     }
 
     func pair(_ a: Int, _ b: Int) -> Int { a &* 31 &+ b }
-
-    /// What a `hang` gives once it is cancelled.
-    func hangOutcome(id: Int, via: FromKind) -> Outcome {
-        via == .neverTask ? .ok : .fail(id)
-    }
 
     // MARK: - The model
 
@@ -252,12 +247,11 @@
                 log.constructors.insert("\(via.label): succeeded")
                 body(value)
                 return .success(())
-            case .hang(let id, let via):
+            case .hang(let id, let outcome, let via):
                 log.hangs += 1
                 if log.firstHang == nil {
                     log.firstHang = (log.entries.count, via)
                 }
-                let outcome = hangOutcome(id: id, via: via)
                 return runLeaf(
                     .fromAcquire(id: id, outcome, via: via),
                     offset: offset,
@@ -359,6 +353,39 @@
             log.reached.insert(direct ? Reach.directReleasesFailed : Reach.resourceReleasesFailed)
         }
         return outcome
+    }
+
+    /// `sequence()` of acquire/dispose pairs, as its documentation describes
+    /// it, in a loop: acquire left to right. If an acquire fails, release
+    /// what is held right to left and give that failure. Otherwise run the
+    /// body, then release right to left: the first release failure, the most
+    /// recently acquired one's, wins over the body. The entries are the ones
+    /// a real call logs.
+    func loopModel(_ pairs: [Expr], body: Result<Int, Code>) -> ([String], Result<Int, Code>) {
+        var entries: [String] = []
+        var held: [(id: Int, value: Int, dispose: Outcome)] = []
+        for pair in pairs {
+            guard case .leaf(let id, let acquire, let dispose, _) = pair else {
+                preconditionFailure("not an acquire/dispose pair: \(pair)")
+            }
+            entries.append("acquire \(id)")
+            guard case .success(let value) = acquire.value(id) else {
+                for h in held.reversed() {
+                    entries.append("dispose \(h.id) \(h.value)")
+                }
+                return (entries, acquire.value(id))
+            }
+            held.append((id, value, dispose))
+        }
+        entries.append("body \(combined(held.map(\.value)))")
+        var firstFailure: Code?
+        for h in held.reversed() {
+            entries.append("dispose \(h.id) \(h.value)")
+            if case .fail(let code) = h.dispose, firstFailure == nil {
+                firstFailure = Code(code: code)
+            }
+        }
+        return (entries, firstFailure.map { .failure($0) } ?? body)
     }
 
     /// What a call gives: the scope's failure, or else the body's result.

@@ -26,10 +26,11 @@ env:
   # hegel.toml's nightly profile: new inputs every run instead of the
   # derandomized ones.
   HEGEL_DEFAULT_PROFILE: nightly
-  # Each property runs 20 times its own count, so the costliest (500 cases)
-  # runs 10,000 and the others 20,000 to 40,000: about 3 minutes on an
-  # M-series Mac, and the default counts run 2 to 3 times slower on CI. A
-  # profile's test_cases would lose to the properties' own counts.
+  # Each property runs 20 times its own count, so the two with 500 cases run
+  # 10,000 and the others 20,000 to 40,000: about 3 minutes on an M-series
+  # Mac, and the default counts run 2 to 3 times slower on CI. The many-pairs
+  # sequence property adds about 25 seconds alone. A profile's test_cases
+  # would lose to the properties' own counts.
   HEGEL_TEST_CASES_SCALE: "20"
 
 jobs:
@@ -101,9 +102,12 @@ jobs:
           # One test at a time. Run together, the properties crash here
           # about one run in five, and only here: a libdispatch worker takes
           # DISPATCH_OBJECT_LISTLESS for the head of the default-QoS global
-          # queue, a race under heavy load, not in this package's code. With
-          # one or two properties at a time it never crashed in 77 runs. It
-          # takes about 11 minutes instead of 5.
+          # queue. The cause isn't known: every suite with
+          # asyncDoChainsMatchTheModel crashed in the hunt, and the suite
+          # without it never did. aarch64-crash-hunt.yml looks for it; once
+          # it is settled, remove `serial`. With one or two properties at a
+          # time it never crashed in 77 runs. It takes about 11 minutes
+          # instead of 5.
           - arch: aarch64
             runner: ubuntu-24.04-arm
             serial: true

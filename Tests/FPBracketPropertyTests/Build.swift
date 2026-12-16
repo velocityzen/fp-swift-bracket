@@ -141,10 +141,10 @@
                     log: log
                 )
                 return leaf.from(via)
-            case .hang(let id, let via):
+            case .hang(let id, let acquire, let via):
                 let leaf = AsyncLeaf(
                     id: id,
-                    acquire: hangOutcome(id: id, via: via),
+                    acquire: acquire,
                     dispose: .ok,
                     offset: offset,
                     log: log
