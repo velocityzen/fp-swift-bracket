@@ -18,6 +18,16 @@ name: aarch64 crash hunt
 # property, to see which; and the whole suite without it once more, to see
 # that it then still never crashes. A job runs every run, crash or not, and
 # fails at the end if any crashed. Delete this workflow once it is settled.
+#
+# Results of these jobs, in runs 43902114470 and 49829505653:
+# asyncDoChainsMatchTheModel never crashed alone (0 of 32) or beside any one
+# other property (0 of 88), and the whole suite without it crashed in 5 of
+# 16 runs (1 of 8, then 4 of 8). So that property isn't needed for the
+# crash: running many properties at once is. The second run's suite also had
+# sequenceOfManyPairsIsTheDocumentedLoop, which the first didn't. Each of
+# the second run's 4 crashes was in _dispatch_worker_thread, with no frame
+# from this package on the crashing thread, while doChainsMatchTheModel,
+# sequenceIsTheFlatMapChain and sequenceOfManyPairsIsTheDocumentedLoop ran.
 on:
   workflow_dispatch:
     inputs:
