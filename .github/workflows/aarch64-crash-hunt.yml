@@ -52,7 +52,7 @@ env:
 jobs:
   zizmor:
     name: zizmor
-    uses: $/.github/workflows/zizmor.yml
+    uses: velocityzen/actions/.github/workflows/zizmor.yml@2c9692c9cc281d73291483a8af2f604a2e28e5f3 # v1.5.0
 
   hunt:
     name: ${{ matrix.name }}

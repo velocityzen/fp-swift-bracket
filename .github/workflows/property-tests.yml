@@ -3,7 +3,8 @@ name: Property tests
 # The Hegel property tests, deep and randomized. Pushes and pull requests run
 # them in ci.yml at each property's own count, with Hegel's derandomized `ci`
 # profile, so they see the same inputs every time; this run is where new
-# inputs come from.
+# inputs come from. velocityzen/actions' swift-nightly runs them with
+# hegel.toml's nightly profile, on macOS and on Linux x86_64 and aarch64.
 on:
   schedule:
     # Daily at 05:17 UTC, off the hour, when scheduled runs pile up.
@@ -18,131 +19,35 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-  # Same pinned toolchain installer as ci.yml.
-  SWIFTLY_VERSION: "1.2.0"
-  SWIFTLY_SHA256: a1b48692b00ea6902957423473c87bee7c7f3e18c015a4a09317102f6820b987
-  SWIFT_VERSION: "6.4"
-  # hegel.toml's nightly profile: new inputs every run instead of the
-  # derandomized ones.
-  HEGEL_DEFAULT_PROFILE: nightly
-  # Each property runs 20 times its own count, so the two with 500 cases run
-  # 10,000 and the others 20,000 to 40,000: about 3 minutes on an M-series
-  # Mac, and the default counts run 2 to 3 times slower on CI. The many-pairs
-  # sequence property adds about 25 seconds alone. A profile's test_cases
-  # would lose to the properties' own counts.
-  HEGEL_TEST_CASES_SCALE: "20"
-
 jobs:
   # A scheduled run has no change to compare with, so zizmor audits every
   # workflow first; the other jobs wait for it.
   zizmor:
     name: zizmor
-    uses: $/.github/workflows/zizmor.yml
+    uses: velocityzen/actions/.github/workflows/zizmor.yml@2c9692c9cc281d73291483a8af2f604a2e28e5f3 # v1.5.0
 
-  macos:
-    name: Property tests macOS
+  nightly:
+    name: Property tests
     needs: zizmor
-    # Package.swift needs macOS 27, which only the xcode-27 image (a public
-    # preview) runs; macos-26 can't launch what it builds.
-    runs-on: xcode-27
-    timeout-minutes: 60
-    env:
-      # The SDK swift.org's toolchain builds against, as in ci.yml.
-      DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
-
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Install Swift ${{ env.SWIFT_VERSION }}
-        run: |
-          curl -fsSLo "$RUNNER_TEMP/swiftly.pkg" "https://download.swift.org/swiftly/darwin/swiftly-$SWIFTLY_VERSION.pkg"
-          echo "$SWIFTLY_SHA256  $RUNNER_TEMP/swiftly.pkg" | shasum -a 256 -c -
-          installer -pkg "$RUNNER_TEMP/swiftly.pkg" -target CurrentUserHomeDirectory
-          ~/.swiftly/bin/swiftly init --assume-yes --quiet-shell-followup --skip-install
-          . "$HOME/.swiftly/env.sh"
-          swiftly install --assume-yes --use "$SWIFT_VERSION"
-          echo "$HOME/.swiftly/bin" >> "$GITHUB_PATH"
-
-      - name: Property tests (${{ env.HEGEL_DEFAULT_PROFILE }} profile)
-        shell: bash
-        run: |
-          set -o pipefail
-          HEGEL_STATISTICS=1 swift test --filter FPBracketPropertyTests 2>&1 \
-            | tee "$RUNNER_TEMP/property-tests.log"
-
-      # Each failure's report, from the issue through its test's "failed
-      # after" line. A Hegel report ends with the trait that replays it, so
-      # the failing case can be run locally. A report can be any length: a
-      # draw may print across many lines.
-      - name: Show failures
-        if: failure()
-        shell: bash
-        run: |
-          awk '
-            /recorded an issue/ { shown = 0; on = 1 }
-            on { print; shown++ }
-            on && (/failed after/ || shown >= 200) { on = 0; print "" }
-          ' "$RUNNER_TEMP/property-tests.log" | cut -c1-400
-
-  linux:
-    name: Property tests Linux ${{ matrix.arch }}
-    needs: zizmor
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - arch: x86_64
-            runner: ubuntu-latest
-          # One test at a time. Run together, the properties crash here
-          # about one run in five, and only here: a libdispatch worker takes
-          # DISPATCH_OBJECT_LISTLESS for the head of the default-QoS global
-          # queue. The cause isn't known, and asyncDoChainsMatchTheModel
-          # isn't needed for it: in crash hunt run 43902114470 the whole
-          # suite without that property crashed once in 8 runs. With one or
-          # two properties at a time it never crashed: 0 of 77 runs before
-          # the hunt, and 0 of 56 in that run. aarch64-crash-hunt.yml looks
-          # for the cause; once it is settled, remove `serial`. It takes
-          # about 11 minutes instead of 5.
-          - arch: aarch64
-            runner: ubuntu-24.04-arm
-            serial: true
-    container:
-      image: swift:6.4
-
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Swift version
-        run: swift --version
-
-      - name: Property tests (${{ env.HEGEL_DEFAULT_PROFILE }} profile)
-        shell: bash
-        env:
-          SERIAL: ${{ matrix.serial || false }}
-        run: |
-          set -o pipefail
-          args=(--filter FPBracketPropertyTests)
-          if [ "$SERIAL" = true ]; then
-            args+=(--no-parallel)
-          fi
-          HEGEL_STATISTICS=1 swift test "${args[@]}" 2>&1 \
-            | tee "$RUNNER_TEMP/property-tests.log"
-
-      - name: Show failures
-        if: failure()
-        shell: bash
-        run: |
-          awk '
-            /recorded an issue/ { shown = 0; on = 1 }
-            on { print; shown++ }
-            on && (/failed after/ || shown >= 200) { on = 0; print "" }
-          ' "$RUNNER_TEMP/property-tests.log" | cut -c1-400
+    uses: velocityzen/actions/.github/workflows/swift-nightly.yml@2c9692c9cc281d73291483a8af2f604a2e28e5f3 # v1.5.0
+    with:
+      swift-version: "6.4"
+      arguments: --filter FPBracketPropertyTests
+      # Each property runs 20 times its own count, so the two with 500 cases
+      # run 10,000 and the others 20,000 to 40,000: about 3 minutes on an
+      # M-series Mac, and the default counts run 2 to 3 times slower on CI. A
+      # profile's test_cases would lose to the properties' own counts.
+      scale: "20"
+      # Package.swift needs macOS 27, which only the xcode-27 image (a public
+      # preview) runs; macos-26 can't launch what it builds. The SDK
+      # swift.org's toolchain builds against is Xcode 27.1's, as in ci.yml.
+      macos-runner: xcode-27
+      xcode: /Applications/Xcode_27.1.app
+      # One test at a time on aarch64. Run together, the properties crash
+      # there about one run in five, and only there: a libdispatch worker
+      # takes DISPATCH_OBJECT_LISTLESS for the head of the default-QoS global
+      # queue. With one or two properties at a time it never crashed.
+      # aarch64-crash-hunt.yml looks for the cause; once it is settled,
+      # remove this. It takes about 11 minutes instead of 5.
+      arm64-arguments: --no-parallel
+      timeout-minutes: 60
